@@ -18,8 +18,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     super({ adapter: new PrismaPg({ connectionString: url }) });
   }
 
-  async onModuleInit(): Promise<void> {
-    await this.$connect();
+    async onModuleInit(): Promise<void> {
+    await this.$queryRaw`SELECT 1`;
     this.logger.log('Conectado a PostgreSQL como usuario de la aplicación');
   }
 
