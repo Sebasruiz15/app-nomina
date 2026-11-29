@@ -22,6 +22,7 @@ model Empresa {
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sedes Sede[]
+  terceros Tercero[]
 
   @@map("empresas")
 }
@@ -43,4 +44,51 @@ model Sede {
   @@unique([empresaId, nombre])
   @@index([empresaId])
   @@map("sedes")
+}
+
+enum TipoPersona {
+  NATURAL
+  JURIDICA
+
+  @@map("tipo_persona")
+}
+
+enum TipoDocumento {
+  CC  // cédula de ciudadanía
+  CE  // cédula de extranjería
+  NIT
+  PA  // pasaporte
+  PPT // permiso por protección temporal
+  TI  // tarjeta de identidad
+
+  @@map("tipo_documento")
+}
+
+model Tercero {
+  id                 String        @id @default(uuid(7)) @db.Uuid
+  empresaId          String        @map("empresa_id") @db.Uuid
+  tipoPersona        TipoPersona   @map("tipo_persona")
+  tipoDocumento      TipoDocumento @map("tipo_documento")
+  numeroDocumento    String        @map("numero_documento") @db.VarChar(20)
+  digitoVerificacion String?       @map("digito_verificacion") @db.Char(1)
+  razonSocial        String?       @map("razon_social") @db.VarChar(200)
+  primerNombre       String?       @map("primer_nombre") @db.VarChar(60)
+  otrosNombres       String?       @map("otros_nombres") @db.VarChar(60)
+  primerApellido     String?       @map("primer_apellido") @db.VarChar(60)
+  segundoApellido    String?       @map("segundo_apellido") @db.VarChar(60)
+  email              String?       @db.VarChar(254)
+  telefono           String?       @db.VarChar(20)
+  direccion          String?       @db.VarChar(200)
+  municipioCodigo    String?       @map("municipio_codigo") @db.Char(5)
+  activo             Boolean       @default(true)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  @@unique([empresaId, tipoDocumento, numeroDocumento])
+  @@index([empresaId])
+  @@map("terceros")
+
+  
 }
