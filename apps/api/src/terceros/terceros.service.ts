@@ -1,5 +1,5 @@
 // archivo: apps/api/src/terceros/terceros.service.ts
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CrearTerceroDto } from './dto/crear-tercero.dto.js';
@@ -53,5 +53,17 @@ export class TercerosService {
       ]);
       return { datos, total, pagina: Math.max(pagina, 1), limite: take };
     });
+  }
+
+  async obtenerPorId(empresaId: string, id: string) {
+    // No filtramos por empresaId: RLS solo deja ver los de la empresa actual.
+    // Si es de otra empresa, para Postgres "no existe" -> 404 (no revelamos nada).
+    const tercero = await this.prisma.withEmpresa(empresaId, (tx) =>
+      tx.tercero.findUnique({ where: { id } }),
+    );
+    if (!tercero) {
+      throw new NotFoundException('Tercero no encontrado');
+    }
+    return tercero;
   }
 }

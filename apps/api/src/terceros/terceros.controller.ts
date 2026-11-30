@@ -4,7 +4,9 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Post,
   Query,
 } from '@nestjs/common';
@@ -28,5 +30,14 @@ export class TercerosController {
     @Query('limite', new DefaultValuePipe(20), ParseIntPipe) limite: number,
   ) {
     return this.tercerosService.listar(empresaId, pagina, limite);
+  }
+
+
+  @Get(':id')
+  obtenerPorId(
+    @EmpresaActual() empresaId: string,
+     @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tercerosService.obtenerPorId(empresaId, id);
   }
 }
