@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   Patch,
+  HttpCode,
 } from '@nestjs/common';
 import { EmpresaActual } from '../common/decorators/empresa-actual.decorator.js';
 import { CrearTerceroDto } from './dto/crear-tercero.dto.js';
@@ -53,4 +54,23 @@ export class TercerosController {
     return this.tercerosService.actualizar(empresaId, id, dto);
   }
  
+
+
+  @Patch(':id/desactivar')
+  @HttpCode(200)
+  desactivar(
+    @EmpresaActual() empresaId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tercerosService.cambiarEstado(empresaId, id, false);
+  }
+
+  @Patch(':id/reactivar')
+  @HttpCode(200)
+  reactivar(
+    @EmpresaActual() empresaId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tercerosService.cambiarEstado(empresaId, id, true);
+    }  
 }

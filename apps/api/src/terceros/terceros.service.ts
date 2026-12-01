@@ -72,6 +72,7 @@ export class TercerosService {
     if (Object.keys(dto).length === 0) {
       throw new BadRequestException('No se envió ningún campo para actualizar');
     }
+    
 
     // Leer y actualizar en la MISMA transacción (y bajo RLS)
     return this.prisma.withEmpresa(empresaId, async (tx) => {
@@ -81,6 +82,19 @@ export class TercerosService {
       }
       this.validarCoherencia(actual, dto);
       return tx.tercero.update({ where: { id }, data: dto });
+    });
+  }
+    async cambiarEstado(empresaId: string, id: string, activo: boolean) {
+    return this.prisma.withEmpresa(empresaId, async (tx) => {
+      const actual = await tx.tercero.findUnique({ where: { id } });
+      if (!actual) {
+        throw new NotFoundException('Tercero no encontrado');
+      }
+      // Idempotente: si ya está en ese estado, no tocamos nada
+      if (actual.activo === activo) {
+        return actual;
+      }
+      return tx.tercero.update({ where: { id }, data: { activo } });
     });
   }
 
