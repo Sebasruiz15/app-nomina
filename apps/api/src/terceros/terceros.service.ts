@@ -1,8 +1,9 @@
 // archivo: apps/api/src/terceros/terceros.service.ts
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CrearTerceroDto } from './dto/crear-tercero.dto.js';
+import { ActualizarTerceroDto } from './dto/actualizar-tercero.dto.js';
 
 const LIMITE_MAXIMO = 100;
 
@@ -65,5 +66,42 @@ export class TercerosService {
       throw new NotFoundException('Tercero no encontrado');
     }
     return tercero;
+  }
+
+    async actualizar(empresaId: string, id: string, dto: ActualizarTerceroDto) {
+    if (Object.keys(dto).length === 0) {
+      throw new BadRequestException('No se envió ningún campo para actualizar');
+    }
+
+    // Leer y actualizar en la MISMA transacción (y bajo RLS)
+    return this.prisma.withEmpresa(empresaId, async (tx) => {
+      const actual = await tx.tercero.findUnique({ where: { id } });
+      if (!actual) {
+        throw new NotFoundException('Tercero no encontrado');
+      }
+      this.validarCoherencia(actual, dto);
+      return tx.tercero.update({ where: { id }, data: dto });
+    });
+  }
+
+  // Las reglas que dependen del tipo se validan contra lo GUARDADO
+  private validarCoherencia(
+    actual: { tipoPersona: string; tipoDocumento: string },
+    dto: ActualizarTerceroDto,
+  ) {
+    const viene = (campo: keyof ActualizarTerceroDto) => dto[campo] !== undefined;
+
+    if (actual.tipoPersona === 'NATURAL' && viene('razonSocial')) {
+      throw new BadRequestException('razonSocial solo aplica a persona jurídica');
+    }
+    if (
+      actual.tipoPersona === 'JURIDICA' &&
+      (['primerNombre', 'otrosNombres', 'primerApellido', 'segundoApellido'] as const).some(viene)
+    ) {
+      throw new BadRequestException('Los nombres y apellidos solo aplican a persona natural');
+    }
+    if (actual.tipoDocumento !== 'NIT' && viene('digitoVerificacion')) {
+      throw new BadRequestException('digitoVerificacion solo aplica a NIT');
+    }
   }
 }
