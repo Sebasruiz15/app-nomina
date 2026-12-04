@@ -8,6 +8,7 @@ import { AppService } from './app.service.js';
 import { validateEnv } from './config/env.schema.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { TercerosModule } from './terceros/terceros.module.js';
+import { EmpleadosModule } from './empleados/empleados.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { TercerosModule } from './terceros/terceros.module.js';
     }),
     PrismaModule,
     TercerosModule,
+    EmpleadosModule,
   ],
   controllers: [AppController],
   providers: [
