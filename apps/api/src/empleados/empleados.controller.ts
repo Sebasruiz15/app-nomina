@@ -15,6 +15,7 @@ import { EmpresaActual } from '../common/decorators/empresa-actual.decorator.js'
 import { CrearEmpleadoDto } from './dto/crear-empleado.dto.js';
 import { EmpleadosService } from './empleados.service.js';
 import { ActualizarEmpleadoDto } from './dto/actualizar-empleado.dto.js';
+import { RetirarEmpleadoDto } from './dto/retirar-empleado.dto.js';
 
 @Controller('empleados')
 export class EmpleadosController {
@@ -49,5 +50,14 @@ export class EmpleadosController {
     @Body() dto: ActualizarEmpleadoDto,
   ) {
     return this.empleadosService.actualizar(empresaId, id, dto);
+  }
+
+  @Patch(':id/retirar')
+  retirar(
+    @EmpresaActual() empresaId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RetirarEmpleadoDto,
+  ) {
+    return this.empleadosService.retirar(empresaId, id, dto);
   }
 }

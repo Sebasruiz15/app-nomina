@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ActualizarEmpleadoDto } from './dto/actualizar-empleado.dto.js';
+import { RetirarEmpleadoDto } from './dto/retirar-empleado.dto.js';
 import { CrearEmpleadoDto } from './dto/crear-empleado.dto.js';
 
 const LIMITE_MAXIMO = 100;
@@ -134,6 +135,34 @@ export class EmpleadosService {
           epsId: dto.epsId,
           afpId: dto.afpId,
           fondoCesantiasId: dto.fondoCesantiasId,
+        },
+        include: RESUMEN,
+      });
+    });
+  }
+
+    async retirar(empresaId: string, id: string, dto: RetirarEmpleadoDto) {
+    const fechaRetiro = this.aFecha(dto.fechaRetiro, 'fechaRetiro');
+
+    return this.prisma.withEmpresa(empresaId, async (tx) => {
+      const actual = await tx.empleado.findUnique({ where: { id } });
+      if (!actual) {
+        throw new NotFoundException('Empleado no encontrado');
+      }
+      if (!actual.activo) {
+        throw new ConflictException('El empleado ya está retirado');
+      }
+      if (fechaRetiro.getTime() < actual.fechaIngreso.getTime()) {
+        throw new BadRequestException('fechaRetiro no puede ser anterior a la fecha de ingreso');
+      }
+
+      // Fecha, motivo e inactivo en un solo update: nunca queda a medias
+      return tx.empleado.update({
+        where: { id },
+        data: {
+          fechaRetiro,
+          motivoRetiro: dto.motivoRetiro,
+          activo: false,
         },
         include: RESUMEN,
       });
