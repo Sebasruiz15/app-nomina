@@ -9,10 +9,12 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Patch,
 } from '@nestjs/common';
 import { EmpresaActual } from '../common/decorators/empresa-actual.decorator.js';
 import { CrearEmpleadoDto } from './dto/crear-empleado.dto.js';
 import { EmpleadosService } from './empleados.service.js';
+import { ActualizarEmpleadoDto } from './dto/actualizar-empleado.dto.js';
 
 @Controller('empleados')
 export class EmpleadosController {
@@ -38,5 +40,14 @@ export class EmpleadosController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.empleadosService.obtenerPorId(empresaId, id);
+  }
+
+  @Patch(':id')
+  actualizar(
+    @EmpresaActual() empresaId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ActualizarEmpleadoDto,
+  ) {
+    return this.empleadosService.actualizar(empresaId, id, dto);
   }
 }

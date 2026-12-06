@@ -2,6 +2,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ActualizarEmpleadoDto } from './dto/actualizar-empleado.dto.js';
 import { CrearEmpleadoDto } from './dto/crear-empleado.dto.js';
 
 const LIMITE_MAXIMO = 100;
@@ -23,20 +24,21 @@ const RESUMEN = {
 
 const ENTIDAD = { select: { id: true, razonSocial: true, numeroDocumento: true } };
 
+type CampoEntidad = 'epsId' | 'afpId' | 'fondoCesantiasId';
+
 @Injectable()
 export class EmpleadosService {
   constructor(private readonly prisma: PrismaService) {}
 
   async crear(empresaId: string, dto: CrearEmpleadoDto) {
     const fechaIngreso = this.aFecha(dto.fechaIngreso, 'fechaIngreso');
-
-    if ([dto.epsId, dto.afpId, dto.fondoCesantiasId].includes(dto.terceroId)) {
-      throw new BadRequestException('La persona no puede ser su propia EPS, AFP o fondo de cesantías');
-    }
+    this.validarNoEsSuPropiaEntidad(dto.terceroId, dto);
 
     try {
       return await this.prisma.withEmpresa(empresaId, async (tx) => {
-        await this.validarReferencias(tx, empresaId, dto);
+        await this.validarSede(tx, empresaId, dto.sedeId);
+        await this.validarPersona(tx, dto.terceroId);
+        await this.validarEntidades(tx, dto);
 
         return tx.empleado.create({
           data: {
@@ -97,6 +99,47 @@ export class EmpleadosService {
     return empleado;
   }
 
+  async actualizar(empresaId: string, id: string, dto: ActualizarEmpleadoDto) {
+    const fechaIngreso =
+      dto.fechaIngreso !== undefined ? this.aFecha(dto.fechaIngreso, 'fechaIngreso') : undefined;
+
+    return this.prisma.withEmpresa(empresaId, async (tx) => {
+      const actual = await tx.empleado.findUnique({ where: { id } });
+      if (!actual) {
+        throw new NotFoundException('Empleado no encontrado');
+      }
+      if (!actual.activo) {
+        throw new ConflictException('No se puede editar un empleado retirado');
+      }
+
+      // La persona no puede quedar como su propia entidad (se compara con la guardada)
+      this.validarNoEsSuPropiaEntidad(actual.terceroId, dto);
+
+      if (dto.sedeId !== undefined) {
+        await this.validarSede(tx, empresaId, dto.sedeId);
+      }
+      await this.validarEntidades(tx, dto);
+
+      // Prisma ignora los campos undefined: solo se actualiza lo que llegó
+      return tx.empleado.update({
+        where: { id },
+        data: {
+          sedeId: dto.sedeId,
+          cargo: dto.cargo,
+          tipoContrato: dto.tipoContrato,
+          fechaIngreso,
+          salarioBasico: dto.salarioBasico,
+          salarioIntegral: dto.salarioIntegral,
+          nivelRiesgoArl: dto.nivelRiesgoArl,
+          epsId: dto.epsId,
+          afpId: dto.afpId,
+          fondoCesantiasId: dto.fondoCesantiasId,
+        },
+        include: RESUMEN,
+      });
+    });
+  }
+
   // ---------- reglas privadas ----------
 
   // Convierte "AAAA-MM-DD" a Date en UTC y rechaza fechas imposibles (ej. 2026-02-31)
@@ -108,31 +151,46 @@ export class EmpleadosService {
     return fecha;
   }
 
-  private async validarReferencias(
-    tx: Prisma.TransactionClient,
-    empresaId: string,
-    dto: CrearEmpleadoDto,
+  private validarNoEsSuPropiaEntidad(
+    terceroId: string,
+    entidades: Partial<Record<CampoEntidad, string>>,
   ) {
-    const sede = await tx.sede.findUnique({ where: { id: dto.sedeId } });
+    if ([entidades.epsId, entidades.afpId, entidades.fondoCesantiasId].includes(terceroId)) {
+      throw new BadRequestException('La persona no puede ser su propia EPS, AFP o fondo de cesantías');
+    }
+  }
+
+  private async validarSede(tx: Prisma.TransactionClient, empresaId: string, sedeId: string) {
+    const sede = await tx.sede.findUnique({ where: { id: sedeId } });
     if (!sede || sede.empresaId !== empresaId || !sede.activa) {
       throw new BadRequestException('La sede no existe o está inactiva');
     }
+  }
 
-    const persona = await tx.tercero.findUnique({ where: { id: dto.terceroId } });
+  private async validarPersona(tx: Prisma.TransactionClient, terceroId: string) {
+    const persona = await tx.tercero.findUnique({ where: { id: terceroId } });
     if (!persona || !persona.activo || persona.tipoPersona !== 'NATURAL') {
       throw new BadRequestException('terceroId debe ser una persona natural activa');
     }
+  }
 
-    const entidades = await tx.tercero.findMany({
-      where: { id: { in: [dto.epsId, dto.afpId, dto.fondoCesantiasId] } },
+  // Valida solo las entidades que vienen (en crear, las tres; en actualizar, las que cambian)
+  private async validarEntidades(
+    tx: Prisma.TransactionClient,
+    entidades: Partial<Record<CampoEntidad, string>>,
+  ) {
+    const pedidas = (['epsId', 'afpId', 'fondoCesantiasId'] as const)
+      .filter((campo) => entidades[campo] !== undefined)
+      .map((campo) => [campo, entidades[campo] as string] as const);
+
+    if (pedidas.length === 0) return;
+
+    const encontradas = await tx.tercero.findMany({
+      where: { id: { in: pedidas.map(([, id]) => id) } },
     });
-    const porId = new Map(entidades.map((t) => [t.id, t]));
+    const porId = new Map(encontradas.map((t) => [t.id, t]));
 
-    for (const [campo, id] of [
-      ['epsId', dto.epsId],
-      ['afpId', dto.afpId],
-      ['fondoCesantiasId', dto.fondoCesantiasId],
-    ] as const) {
+    for (const [campo, id] of pedidas) {
       const t = porId.get(id);
       if (!t || !t.activo || t.tipoPersona !== 'JURIDICA') {
         throw new BadRequestException(`${campo} debe ser una entidad (persona jurídica) activa`);
