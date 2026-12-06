@@ -110,6 +110,21 @@ enum TipoContrato {
   @@map("tipo_contrato")
 }
 
+enum MotivoRetiro {
+  RENUNCIA
+  DESPIDO_JUSTA_CAUSA
+  DESPIDO_SIN_JUSTA_CAUSA
+  FIN_TERMINO_FIJO
+  FIN_OBRA_LABOR
+  FIN_APRENDIZAJE
+  MUTUO_ACUERDO
+  PERIODO_PRUEBA
+  PENSION
+  FALLECIMIENTO
+
+  @@map("motivo_retiro")
+}
+
 model Empleado {
   id                String       @id @default(uuid(7)) @db.Uuid
   empresaId         String       @map("empresa_id") @db.Uuid
@@ -118,6 +133,7 @@ model Empleado {
   cargo             String       @db.VarChar(120)
   tipoContrato      TipoContrato @map("tipo_contrato")
   fechaIngreso      DateTime     @map("fecha_ingreso") @db.Date
+  motivoRetiro      MotivoRetiro? @map("motivo_retiro")
   fechaRetiro       DateTime?    @map("fecha_retiro") @db.Date
   salarioBasico     Decimal      @map("salario_basico") @db.Decimal(14, 2)
   salarioIntegral   Boolean      @default(false) @map("salario_integral")
