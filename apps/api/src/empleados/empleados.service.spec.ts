@@ -172,6 +172,51 @@ describe('EmpleadosService', () => {
         .rejects.toThrow(/epsId/);
     });
   });
+    describe('retirar', () => {
+    const EMP_ID = '01a23edb-1e9e-77de-a2c4-b3a10f7f78ce';
+    const retiroValido = () => ({ fechaRetiro: '2026-12-31', motivoRetiro: 'RENUNCIA' as const });
+
+    beforeEach(() => {
+      // Por defecto: activo, ingresó el 1 de diciembre
+      tx.empleado.findUnique.mockResolvedValue({
+        id: EMP_ID,
+        activo: true,
+        fechaIngreso: new Date('2026-12-01T00:00:00.000Z'),
+      });
+    });
+
+    it('lanza 404 si el empleado no existe', async () => {
+      tx.empleado.findUnique.mockResolvedValue(null);
+      await expect(service.retirar(EMPRESA, EMP_ID, retiroValido()))
+        .rejects.toThrow(NotFoundException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('lanza 409 si ya estaba retirado', async () => {
+      tx.empleado.findUnique.mockResolvedValue({
+        id: EMP_ID,
+        activo: false,
+        fechaIngreso: new Date('2026-12-01T00:00:00.000Z'),
+      });
+      await expect(service.retirar(EMPRESA, EMP_ID, retiroValido()))
+        .rejects.toThrow(ConflictException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('rechaza fecha de retiro anterior al ingreso', async () => {
+      await expect(service.retirar(EMPRESA, EMP_ID, { ...retiroValido(), fechaRetiro: '2026-11-30' }))
+        .rejects.toThrow(BadRequestException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('retira: activo=false, fecha en UTC exacta y motivo', async () => {
+      await service.retirar(EMPRESA, EMP_ID, retiroValido());
+      const { data } = tx.empleado.update.mock.calls[0][0];
+      expect(data.activo).toBe(false);
+      expect(data.fechaRetiro.toISOString()).toBe('2026-12-31T00:00:00.000Z');
+      expect(data.motivoRetiro).toBe('RENUNCIA');
+    });
+  });
 
   describe('obtenerPorId', () => {
     it('lanza 404 si no existe (o es de otra empresa)', async () => {
