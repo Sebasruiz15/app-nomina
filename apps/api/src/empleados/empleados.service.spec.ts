@@ -44,9 +44,10 @@ describe('EmpleadosService', () => {
         findUnique: vi.fn().mockResolvedValue({ id: ID.persona, tipoPersona: 'NATURAL', activo: true }),
         findMany: vi.fn().mockResolvedValue([juridica(ID.eps), juridica(ID.afp), juridica(ID.ces)]),
       },
-      empleado: {
+        empleado: {
         create: vi.fn(async ({ data }) => ({ id: 'nuevo', ...data })),
         findUnique: vi.fn(),
+        update: vi.fn(async ({ data }) => ({ id: 'emp-1', ...data })),
       },
     };
     prisma = { withEmpresa: vi.fn(async (_e: string, fn: (t: any) => unknown) => fn(tx)) };
@@ -127,6 +128,48 @@ describe('EmpleadosService', () => {
         new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' }),
       );
       await expect(service.crear(EMPRESA, dtoValido())).rejects.toThrow(ConflictException);
+    });
+  });
+    describe('actualizar', () => {
+    const EMP_ID = '01a23edb-1e9e-77de-a2c4-b3a10f7f78ce';
+
+    beforeEach(() => {
+      // Por defecto: el empleado existe y está activo
+      tx.empleado.findUnique.mockResolvedValue({ id: EMP_ID, terceroId: ID.persona, activo: true });
+    });
+
+    it('lanza 404 si el empleado no existe', async () => {
+      tx.empleado.findUnique.mockResolvedValue(null);
+      await expect(service.actualizar(EMPRESA, EMP_ID, { cargo: 'Contador' }))
+        .rejects.toThrow(NotFoundException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('lanza 409 si el empleado está retirado', async () => {
+      tx.empleado.findUnique.mockResolvedValue({ id: EMP_ID, terceroId: ID.persona, activo: false });
+      await expect(service.actualizar(EMPRESA, EMP_ID, { cargo: 'Contador' }))
+        .rejects.toThrow(ConflictException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('actualiza el salario y solo envía lo que cambió', async () => {
+      await service.actualizar(EMPRESA, EMP_ID, { salarioBasico: '2000000.00' });
+      const { data } = tx.empleado.update.mock.calls[0][0];
+      expect(data.salarioBasico).toBe('2000000.00');
+      expect(data.cargo).toBeUndefined();
+    });
+
+    it('rechaza sede inactiva', async () => {
+      tx.sede.findUnique.mockResolvedValue({ id: ID.sede, empresaId: EMPRESA, activa: false });
+      await expect(service.actualizar(EMPRESA, EMP_ID, { sedeId: ID.sede }))
+        .rejects.toThrow(BadRequestException);
+      expect(tx.empleado.update).not.toHaveBeenCalled();
+    });
+
+    it('rechaza EPS inexistente', async () => {
+      tx.tercero.findMany.mockResolvedValue([]);
+      await expect(service.actualizar(EMPRESA, EMP_ID, { epsId: ID.eps }))
+        .rejects.toThrow(/epsId/);
     });
   });
 
