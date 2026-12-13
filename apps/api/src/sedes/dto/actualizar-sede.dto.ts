@@ -5,12 +5,13 @@ import {
   IsString,
   Matches,
   MaxLength,
-  ValidateIf,
+ 
 } from 'class-validator';
 import { trim } from '../../common/transformers/trim.transformer.js';
+import { siViene } from '../../common/validators/si-viene.validator.js';
 
-// "Si viene, se valida" (a diferencia de IsOptional, NO deja pasar null)
-const siViene = () => ValidateIf((_o, valor) => valor !== undefined);
+
+
 
 /**
  * PATCH: solo llegan los campos que cambian.
