@@ -24,6 +24,9 @@ model Empresa {
   sedes     Sede[]
   terceros  Tercero[]
   empleados Empleado[]
+  usuarios  UsuarioEmpresa[]
+  sesiones  Sesion[]
+  
 
   @@map("empresas")
 }
@@ -156,4 +159,126 @@ model Empleado {
   @@index([empresaId])
   @@index([empresaId, sedeId])
   @@map("empleados")
+}
+
+enum RolUsuario {
+  ADMIN
+  CONTADOR
+  RRHH
+  JEFE     // aprueba horas extra de su equipo
+  EMPLEADO
+
+  @@map("rol_usuario")
+}
+
+// Persona que entra a la app. NO lleva empresaId: puede trabajar en varias empresas
+model Usuario {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  email             String    @unique @db.VarChar(254) // siempre en minúsculas
+  passwordHash      String    @map("password_hash") @db.VarChar(255) // argon2id, nunca la clave
+  nombre            String    @db.VarChar(120)
+  emailVerificadoEn DateTime? @map("email_verificado_en") @db.Timestamptz(3)
+  activo            Boolean   @default(true)
+  intentosFallidos  Int       @default(0) @map("intentos_fallidos") @db.SmallInt
+  bloqueadoHasta    DateTime? @map("bloqueado_hasta") @db.Timestamptz(3)
+  mfaSecreto        String?   @map("mfa_secreto") @db.VarChar(255) // cifrado, para MFA después
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresas UsuarioEmpresa[]
+  sesiones Sesion[]
+  tokens   TokenUsuario[]
+
+  @@map("usuarios")
+}
+
+model UsuarioEmpresa {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  usuarioId String     @map("usuario_id") @db.Uuid
+  empresaId String     @map("empresa_id") @db.Uuid
+  rol       RolUsuario
+  activo    Boolean    @default(true) // false = sin acceso, se conserva el historial
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  @@unique([usuarioId, empresaId]) // un rol por persona por empresa
+  @@index([empresaId])
+  @@map("usuario_empresa")
+}
+
+// Sesiones abiertas. La cookie lleva el token; aquí solo su hash SHA-256
+model Sesion {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  usuarioId       String    @map("usuario_id") @db.Uuid
+  tokenHash       String    @unique @map("token_hash") @db.Char(64) // SHA-256 en hex
+  empresaActivaId String?   @map("empresa_activa_id") @db.Uuid    // null hasta elegir empresa
+  ultimoUso       DateTime  @default(now()) @map("ultimo_uso") @db.Timestamptz(3) // 30 min inactividad
+  expiraEn        DateTime  @map("expira_en") @db.Timestamptz(3)  // máximo 12 h
+  ip              String?   @db.VarChar(45)                        // alcanza para IPv6
+  userAgent       String?   @map("user_agent") @db.VarChar(255)
+  revocadaEn      DateTime? @map("revocada_en") @db.Timestamptz(3) // logout o cambio de clave
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  usuario       Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  empresaActiva Empresa? @relation(fields: [empresaActivaId], references: [id], onDelete: Restrict)
+
+  @@index([usuarioId]) // para cerrar todas las sesiones de una persona
+  @@map("sesiones")
+}
+
+
+enum TipoToken {
+  VERIFICAR_EMAIL    // registro: vence en 24 h
+  RECUPERAR_CLAVE    // olvidé mi contraseña: vence en 30 min
+
+  @@map("tipo_token")
+}
+
+// Enlaces de un solo uso enviados por correo. Solo se guarda el hash
+model TokenUsuario {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  usuarioId String    @map("usuario_id") @db.Uuid
+  tipo      TipoToken
+  tokenHash String    @unique @map("token_hash") @db.Char(64) // SHA-256 en hex
+  expiraEn  DateTime  @map("expira_en") @db.Timestamptz(3)
+  usadoEn   DateTime? @map("usado_en") @db.Timestamptz(3)     // null = sin usar
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@index([usuarioId, tipo]) // para anular los tokens viejos al pedir uno nuevo
+  @@map("tokens_usuario")
+}
+
+enum ResultadoAuditoria {
+  EXITO
+  FALLO     // ej: login fallido, 403 por rol
+  DENEGADO
+
+  @@map("resultado_auditoria")
+}
+
+// Trazabilidad: quién hizo qué, cuándo y qué cambió. SOLO INSERT (append-only)
+model Auditoria {
+  id         String             @id @default(uuid(7)) @db.Uuid // v7 = ordenado por tiempo
+  empresaId  String?            @map("empresa_id") @db.Uuid    // null en eventos sin empresa (login)
+  usuarioId  String?            @map("usuario_id") @db.Uuid    // null si no se identificó
+  rol        RolUsuario?                                       // rol con el que actuó
+  accion     String             @db.VarChar(60)  // ej: EMPLEADO_RETIRADO, LOGIN_FALLIDO
+  entidad    String?            @db.VarChar(60)  // ej: empleados, sedes
+  entidadId  String?            @map("entidad_id") @db.Uuid
+  antes      Json?              // dato antes del cambio (sin claves ni tokens)
+  despues    Json?              // dato después del cambio
+  resultado  ResultadoAuditoria @default(EXITO)
+  ip         String?            @db.VarChar(45)
+  userAgent  String?            @map("user_agent") @db.VarChar(255)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([empresaId, createdAt])        // historial de la empresa por fecha
+  @@index([empresaId, entidad, entidadId]) // historial de un empleado/sede
+  @@index([usuarioId, createdAt])        // qué hizo una persona
+  @@map("auditoria")
 }
