@@ -10,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { TercerosModule } from './terceros/terceros.module.js';
 import { EmpleadosModule } from './empleados/empleados.module.js';
 import { SedesModule } from './sedes/sedes.module.js';
+import { AuthModule } from './auth/auth.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { SedesModule } from './sedes/sedes.module.js';
     TercerosModule,
     EmpleadosModule,
     SedesModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [
