@@ -8,6 +8,7 @@ import { ProveedorCorreo } from '../correo/proveedor-correo.js';
 import { PasswordService } from './password.service.js';
 import { TokenService } from './token.service.js';
 import { RegistroDto } from './dto/registro.dto.js';
+import { VerificarEmailDto } from './dto/verificar-email.dto.js';
 
 // Lista corta de claves muy comunes (todas de 12+ caracteres). Se puede ampliar.
 const CLAVES_COMUNES = new Set([
@@ -33,6 +34,8 @@ export class AuthService {
     private readonly correo: ProveedorCorreo,
     private readonly config: ConfigService<Env, true>,
   ) {}
+
+  
 
   async registrar(dto: RegistroDto): Promise<{ mensaje: string }> {
     this.validarClave(dto.clave, dto.email);
@@ -85,7 +88,57 @@ export class AuthService {
 
     return { mensaje: MENSAJE_REGISTRO };
   }
+  async verificarEmail(dto: VerificarEmailDto): Promise<{ mensaje: string }> {
+    const tokenHash = this.tokens.hashear(dto.token);
+    const ahora = new Date();
 
+    await this.prisma.$transaction(async (tx) => {
+      const registro = await tx.tokenUsuario.findUnique({
+        where: { tokenHash },
+        select: { id: true, usuarioId: true, tipo: true, usadoEn: true, expiraEn: true },
+      });
+
+      // Un solo mensaje para todo: no revelamos si no existe, ya se usó o venció
+      if (
+        !registro ||
+        registro.tipo !== 'VERIFICAR_EMAIL' ||
+        registro.usadoEn !== null ||
+        registro.expiraEn <= ahora
+      ) {
+        throw new BadRequestException('Enlace inválido o vencido');
+      }
+
+      // Se marca como usado SOLO si sigue sin usar (evita dos usos al mismo tiempo)
+      const { count } = await tx.tokenUsuario.updateMany({
+        where: { id: registro.id, usadoEn: null },
+        data: { usadoEn: ahora },
+      });
+      if (count === 0) {
+        throw new BadRequestException('Enlace inválido o vencido');
+      }
+
+      await tx.usuario.update({
+        where: { id: registro.usuarioId },
+        data: { emailVerificadoEn: ahora },
+        select: { id: true },
+      });
+
+      // createMany = INSERT sin RETURNING (lección de RLS en auditoria)
+      await tx.auditoria.createMany({
+        data: [
+          {
+            usuarioId: registro.usuarioId,
+            accion: 'EMAIL_VERIFICADO',
+            entidad: 'usuarios',
+            entidadId: registro.usuarioId,
+            resultado: 'EXITO',
+          },
+        ],
+      });
+    });
+
+    return { mensaje: 'Correo verificado, ya puedes iniciar sesión' };
+  }
   private async enviarCorreoVerificacion(email: string, nombre: string, token: string): Promise<void> {
     const appUrl = this.config.get('APP_URL', { infer: true });
     const enlace = `${appUrl}/verificar-email?token=${encodeURIComponent(token)}`;
