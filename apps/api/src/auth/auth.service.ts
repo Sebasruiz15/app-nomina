@@ -1,8 +1,12 @@
 // archivo: apps/api/src/auth/auth.service.ts
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { Env } from '../config/env.schema.js';
+import { ProveedorCorreo } from '../correo/proveedor-correo.js';
 import { PasswordService } from './password.service.js';
+import { TokenService } from './token.service.js';
 import { RegistroDto } from './dto/registro.dto.js';
 
 // Lista corta de claves muy comunes (todas de 12+ caracteres). Se puede ampliar.
@@ -16,6 +20,7 @@ const CLAVES_COMUNES = new Set([
 ]);
 
 const MENSAJE_REGISTRO = 'Si los datos son válidos, te enviamos un correo para verificar tu cuenta';
+const HORAS_VERIFICAR_EMAIL = 24;
 
 @Injectable()
 export class AuthService {
@@ -24,11 +29,15 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
+    private readonly tokens: TokenService,
+    private readonly correo: ProveedorCorreo,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async registrar(dto: RegistroDto): Promise<{ mensaje: string }> {
     this.validarClave(dto.clave, dto.email);
     const passwordHash = await this.passwords.hashear(dto.clave);
+    const { token, hash } = this.tokens.generar();
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -38,7 +47,19 @@ export class AuthService {
           select: { id: true },
         });
 
-         await tx.auditoria.createMany({
+        // Solo guardamos el HASH del token; el token en claro va únicamente en el correo
+        await tx.tokenUsuario.create({
+          data: {
+            usuarioId: usuario.id,
+            tipo: 'VERIFICAR_EMAIL',
+            tokenHash: hash,
+            expiraEn: this.horasDesdeAhora(HORAS_VERIFICAR_EMAIL),
+          },
+          select: { id: true },
+        });
+
+        // createMany = INSERT sin RETURNING (ver lección de RLS en auditoria)
+        await tx.auditoria.createMany({
           data: [
             {
               usuarioId: usuario.id,
@@ -49,7 +70,6 @@ export class AuthService {
             },
           ],
         });
-        // TODO: crear token VERIFICAR_EMAIL y enviar el correo
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -60,7 +80,33 @@ export class AuthService {
       throw error;
     }
 
+    // Fuera de la transacción: primero se guarda, después se avisa
+    await this.enviarCorreoVerificacion(dto.email, dto.nombre, token);
+
     return { mensaje: MENSAJE_REGISTRO };
+  }
+
+  private async enviarCorreoVerificacion(email: string, nombre: string, token: string): Promise<void> {
+    const appUrl = this.config.get('APP_URL', { infer: true });
+    const enlace = `${appUrl}/verificar-email?token=${encodeURIComponent(token)}`;
+
+    try {
+      await this.correo.enviar({
+        para: email,
+        asunto: 'Verifica tu correo',
+        texto:
+          `Hola ${nombre},\n\n` +
+          `Para activar tu cuenta abre este enlace (vence en ${HORAS_VERIFICAR_EMAIL} horas):\n${enlace}\n\n` +
+          'Si no creaste esta cuenta, ignora este mensaje.',
+      });
+    } catch (error) {
+      // El usuario YA quedó creado: no le mostramos error; podrá pedir reenvío del correo
+      this.logger.error('No se pudo enviar el correo de verificación', error);
+    }
+  }
+
+  private horasDesdeAhora(horas: number): Date {
+    return new Date(Date.now() + horas * 60 * 60 * 1000);
   }
 
   /** Reglas que el DTO no puede revisar: claves comunes o que contienen el correo. */

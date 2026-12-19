@@ -8,6 +8,7 @@ export const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .startsWith('postgresql://', 'DATABASE_URL debe ser una URL de PostgreSQL'),
+    APP_URL: z.string().url('APP_URL debe ser una URL válida'),
 });
 
 export type Env = z.infer<typeof envSchema>;
